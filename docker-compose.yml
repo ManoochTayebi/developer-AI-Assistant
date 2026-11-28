@@ -15,5 +15,21 @@ services:
       interval: 3s
       timeout: 2s
       retries: 30
+  broker:
+    image: rabbitmq:4-management
+    environment:
+      RABBITMQ_DEFAULT_USER: demo
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:?Run make setup}
+    ports:
+      - "127.0.0.1:55672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - broker-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
 volumes:
+  broker-data:
   database:
