@@ -36,7 +36,7 @@ def build(store, saver, event=lambda kind, data: None, inspect=check):
         graph.add_node(name, execute)
 
     def perform(role, s):
-        return agent(role, s, Path(s["workspace_path"]), event)
+        return agent(role, s, Path(s["workspace_path"]), event, inspect)
 
     node("analyze", lambda s: {"architecture": perform("architecture", s), "design_approval": {}, "final_approval": {}})
     node("plan", lambda s: {"design": perform("design", s)})

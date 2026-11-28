@@ -47,3 +47,31 @@ def test_no_mutation():
     assert change_status(None, order, "open", "dev") == order
     assert order["status"] == "open"
 '''
+
+GENERATED_FEATURES = {
+    "pricing": '''
+def test_bad_quote():
+    import pytest
+    from orders.service import quote
+    with pytest.raises(ValueError):
+        quote(None, "bad")
+''',
+    "high_value": '''
+def test_missing_authority():
+    import pytest
+    with pytest.raises(PermissionError):
+        change_status(None, {"id": "T", "total_eur": 120000, "status": "open"}, "approved", "staff")
+''',
+    "audit": '''
+def test_recorded_actor():
+    events = []
+    class Recorder:
+        def post(self, path, json):
+            events.append((path, json["actor"]))
+            return self
+        def raise_for_status(self):
+            pass
+    change_status(Recorder(), {"id": "T", "total_eur": 4, "status": "open"}, "closed", "staff")
+    assert events == [("/audit", "staff")]
+''',
+}
