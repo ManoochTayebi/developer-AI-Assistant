@@ -32,7 +32,7 @@ class Gateway:
             raise PermissionError("Linked files are prohibited")
         if writing == "write_source_file" and name != "orders/service.py":
             raise PermissionError("Only the order service is writable")
-        if writing == "write_test_file" and name != "generated_tests/test_order.py":
+        if writing == "write_test_file" and name != f"generated_tests/test_{self.state['work_item_id']}.py":
             raise PermissionError("Only the generated test module is writable")
         return path
 

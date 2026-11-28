@@ -70,3 +70,17 @@ def test_pricing():
             quote(Internal(value), "A")
     with pytest.raises(ValueError):
         quote(Internal(fail=True), "A")
+
+
+def test_internal_http_contracts():
+    from fastapi.testclient import TestClient
+    from internal_service import app
+
+    with TestClient(app) as client:
+        assert quote(client, "A") == 12.5
+        if "high_value" in FEATURES:
+            with pytest.raises(PermissionError):
+                change_status(client, order(110000), "approved", "staff")
+            assert change_status(client, order(110000), "approved", "manager")["status"] == "approved"
+        if "audit" in FEATURES:
+            assert change_status(client, order(), "shipped", "staff")["status"] == "shipped"

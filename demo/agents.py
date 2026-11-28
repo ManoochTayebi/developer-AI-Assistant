@@ -25,7 +25,6 @@ def live(prompt, context):
 
 
 from time import monotonic
-from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from demo.catalog import NEEDED
@@ -58,13 +57,13 @@ def scripted(role, s, context, history):
             return {"tool": "write_source_file", "args": {"path": "orders/service.py", "content":
                     edit(source, feature, s["scenario"], s["retry_count"])}}
     if role == "testing" and not history:
-        return {"tool": "write_test_file", "args": {"path": "generated_tests/test_order.py", "content": GENERATED + GENERATED_FEATURES.get(feature, "")}}
+        return {"tool": "write_test_file", "args": {"path": f"generated_tests/test_{feature}.py", "content": GENERATED + GENERATED_FEATURES.get(feature, "")}}
     outputs = {
         "architecture": {"components": ["orders/service.py"], "recommendation": "Keep internal APIs behind the injected client."},
         "design": {"files": ["orders/service.py"], "steps": s["acceptance_criteria"], "dependencies": NEEDED.get(feature, [])},
         "integration": {"contracts": [], "questions": []},
         "development": {"summary": "Applied the scripted change through the file gateway."},
-        "testing": {"files": ["generated_tests/test_order.py"], "coverage": ["order immutability", feature + " regression"]},
+        "testing": {"files": [f"generated_tests/test_{feature}.py"], "coverage": ["order immutability", feature + " regression"]},
         "security": {"inspected": ["orders/service.py"], "findings": []},
     }
     return {"final": outputs[role]}
@@ -91,6 +90,10 @@ def agent(role, state, path, event, inspect):
             gateway.call("search_api_catalog", {"endpoint": endpoint})
             gateway.call("call_mock_api", {"endpoint": endpoint})
         context["catalog"] = list(gateway.evidence.values())
+    if role == "testing":
+        context["writable_test"] = f"generated_tests/test_{state['work_item_id']}.py"
+    if role == "development":
+        context["writable_source"] = "orders/service.py"
     mode = os.getenv("LLM_MODE", "mock")
     if mode not in {"live", "mock"}:
         raise ValueError("LLM_MODE must be live or mock")

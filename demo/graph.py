@@ -11,6 +11,7 @@ from demo.agents import agent
 from demo.git import Conflict, LocalGit, git
 from demo.models import RunState, WorkItem
 from demo.sandbox import check
+from demo.tools import Gateway
 
 
 def digest(value):
@@ -75,10 +76,10 @@ def build(store, saver, event=lambda kind, data: None, inspect=check):
                                 "status": "validating", "validation": {}, "code_revision": "", "pull_request_id": ""})
 
     def agent_check(s, role):
-        path = Path(s["workspace_path"])
         report = perform(role, s)
-        kind = "tests" if role == "testing" else "security"
-        result = inspect(path, kind, s["work_item_id"])
+        gateway = Gateway(role, s, event, inspect)
+        name = "run_tests" if role == "testing" else "run_security_scan"
+        result = gateway.call(name, {})
         return {"test_results" if role == "testing" else "security_results": {**report, **result},
                 "findings": [] if result["passed"] else [result["output"]]}
     node("test", lambda s: agent_check(s, "testing"))
@@ -87,6 +88,7 @@ def build(store, saver, event=lambda kind, data: None, inspect=check):
     def validate(s):
         reports = [s["test_results"], s["security_results"],
                    inspect(Path(s["workspace_path"]), "mandatory", s["work_item_id"])]
+        event("validation", {"attempt": s["retry_count"], "reports": reports})
         failures = [r["output"] for r in reports if not r["passed"]]
         return {"status": "repair" if failures else "candidate", "feedback": "\n".join(failures),
                 "validation": {"passed": not failures, "mandatory": reports[-1]}}
@@ -95,6 +97,7 @@ def build(store, saver, event=lambda kind, data: None, inspect=check):
     def retry(s):
         if s["retry_count"] >= int(os.getenv("REPAIR_LIMIT", "3")):
             return {"status": "intervention"}
+        event("repair", {"attempt": s["retry_count"] + 1, "feedback": s["feedback"]})
         return {"retry_count": s["retry_count"] + 1, "status": "repair"}
     node("retry", retry)
 
@@ -109,8 +112,12 @@ def build(store, saver, event=lambda kind, data: None, inspect=check):
 
     def ci(s):
         path = Path(s["workspace_path"])
+        if s["work_item_id"] not in {"pricing", "audit", "high_value"}:
+            return {"status": "intervention", "feedback": "Register independent acceptance tests for this custom item before merge.",
+                    "validation": {"passed": False, "reason": "No registered feature acceptance suite"}}
         results = {kind: inspect(path, kind, s["work_item_id"], s["code_revision"])
                    for kind in ("mandatory", "security", "tests")}
+        event("independent_validation", {"candidate": s["code_revision"], "target": s["target_revision"], "reports": results})
         ok = all(r["passed"] for r in results.values())
         return {"validation": {"passed": ok, "reports": results}, "status": "code_review" if ok else "repair",
                 "feedback": "\n".join(r["output"] for r in results.values() if not r["passed"])}
@@ -137,7 +144,7 @@ def build(store, saver, event=lambda kind, data: None, inspect=check):
     routes("validate", {"repair": "retry", "candidate": "candidate"})
     routes("retry", {"repair": "develop", "intervention": END})
     routes("candidate", {"ci": "independent_ci", "conflict": END})
-    routes("independent_ci", {"code_review": "code_review", "repair": "retry"})
+    routes("independent_ci", {"code_review": "code_review", "repair": "retry", "intervention": END})
     routes("code_review", {"merging": "merge", "revise": "develop", "cancelled": END})
     routes("merge", {"completed": END, "target_moved": "candidate"})
     return graph.compile(checkpointer=saver)

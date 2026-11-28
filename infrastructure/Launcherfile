@@ -1,0 +1,7 @@
+FROM docker:28-cli AS cli
+FROM python:3.11-slim
+COPY --from=cli /usr/local/bin/docker /usr/local/bin/docker
+WORKDIR /app
+RUN pip install --no-cache-dir 'fastapi>=0.115,<1' 'pydantic>=2.10,<3' 'uvicorn>=0.32,<1' 'httpx>=0.28,<1'
+COPY demo/__init__.py demo/git.py demo/sandbox.py demo/launcher.py ./demo/
+CMD ["uvicorn","demo.launcher:app","--host","0.0.0.0","--port","8002"]

@@ -109,7 +109,7 @@ def monitor(actor: Actor):
         counts = conn.execute("SELECT status,count(*) AS count FROM runs WHERE team=%s GROUP BY status", (team,)).fetchall()
         metrics = conn.execute("""SELECT count(*) FILTER (WHERE kind='model_request' AND data->>'mode'='live') AS llm_requests,
             count(*) FILTER (WHERE kind='model_request' AND data->>'mode'='mock') AS scripted_requests,
-            count(*) FILTER (WHERE kind='stage' AND data->>'stage'='retry') AS repair_decisions,
+            count(*) FILTER (WHERE kind='repair') AS repair_attempts,
             count(*) FILTER (WHERE kind='tool' AND data->>'allowed'='false') AS denials
             FROM events JOIN runs ON runs.id=events.run_id WHERE team=%s""", (team,)).fetchone()
         times = conn.execute("""SELECT data->>'role' AS role,avg((data->>'seconds')::float) AS mean_seconds

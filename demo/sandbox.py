@@ -13,7 +13,7 @@ def payload(path: Path, check: str, feature: str, revision: str = "") -> dict:
     if revision:
         names = git(path, "ls-tree", "-r", "--name-only", revision).splitlines()
         def read(name):
-            return git(path, "show", f"{revision}:{name}") + "\n"
+            return subprocess.check_output(["git", "-C", str(path), "show", f"{revision}:{name}"]).decode()
     else:
         names = [p.relative_to(path).as_posix() for p in path.glob("*/*") if p.is_file() and not p.is_symlink()]
         def read(name):

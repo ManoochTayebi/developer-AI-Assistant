@@ -1,4 +1,16 @@
 name: agentic-orders-demo
+x-control: &control
+  image: agentic-orders-control:local
+  pull_policy: never
+  extra_hosts: ["host.docker.internal:host-gateway"]
+x-database: &db-env
+  DATABASE_URL: postgresql://demo:${POSTGRES_PASSWORD}@db:5432/platform
+x-model: &model-env
+  LLM_MODE: ${LLM_MODE:-mock}
+  OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3}
+  OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-minilm}
+  EMBEDDING_MODE: ${EMBEDDING_MODE:-${LLM_MODE:-mock}}
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -30,6 +42,78 @@ services:
       interval: 5s
       timeout: 4s
       retries: 30
+  init:
+    <<: *control
+    build:
+      context: .
+      dockerfile: infrastructure/Controlfile
+    command: python -m demo.db
+    environment:
+      <<: [*db-env, *model-env]
+    depends_on:
+      db: {condition: service_healthy}
+  mock-api:
+    <<: *control
+    command: uvicorn demo.mock_api:app --host 0.0.0.0 --port 8001
+  launcher:
+    build:
+      context: .
+      dockerfile: infrastructure/Launcherfile
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [execution]
+    read_only: true
+    tmpfs: [/tmp]
+  api:
+    <<: *control
+    command: uvicorn demo.api:app --host 0.0.0.0 --port 8000
+    environment: *db-env
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      init: {condition: service_completed_successfully}
+  worker:
+    <<: *control
+    command: python -m demo.worker
+    restart: unless-stopped
+    deploy:
+      replicas: ${WORKERS:-2}
+    environment:
+      <<: [*db-env, *model-env]
+      AMQP_URL: amqp://demo:${RABBIT_PASSWORD}@broker:5672/%2F
+      WORK_ROOT: /data
+      REPAIR_LIMIT: ${REPAIR_LIMIT:-3}
+      LAUNCHER_URL: http://launcher:8002
+      MOCK_API_URL: http://mock-api:8001
+    depends_on:
+      init: {condition: service_completed_successfully}
+      broker: {condition: service_healthy}
+      launcher: {condition: service_started}
+      mock-api: {condition: service_started}
+    volumes: [workspaces:/data]
+    networks: [default, execution]
+  dashboard:
+    <<: *control
+    command: streamlit run dashboard/app.py --server.address=0.0.0.0 --browser.gatherUsageStats=false
+    environment:
+      API_URL: http://api:8000
+    ports: ["127.0.0.1:8501:8501"]
+    depends_on: [api]
+  verify:
+    <<: *control
+    profiles: [test]
+    command: python -m pytest -q
+    environment:
+      <<: *db-env
+      LAUNCHER_URL: http://launcher:8002
+      TEST_SANDBOX: "1"
+    networks: [default, execution]
+    depends_on:
+      db: {condition: service_healthy}
+      launcher: {condition: service_started}
+
+networks:
+  execution: {internal: true}
 volumes:
+  workspaces:
   broker-data:
   database:

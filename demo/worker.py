@@ -97,7 +97,7 @@ def process(job_id):
                 if snapshot.interrupts:
                     pause = snapshot.interrupts[0]
                     gate = {"id": pause.id, **pause.value}
-                if gate and gate["kind"] == "code":
+                if state.get("code_revision") and state.get("target_revision"):
                     path = Path(state["workspace_path"])
                     state["diff"] = git(path, "diff", state["target_revision"], state["code_revision"])[:100000]
             with connect() as conn:
