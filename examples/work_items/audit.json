@@ -1,0 +1,1 @@
+{"id":"audit","title":"Audit order status changes","risk":"normal","description":"Send a structured audit event with order ID, previous and new status, and actor on each status change.","acceptance_criteria":["Emit exactly one event per changed status","Skip unchanged status","Preserve existing transitions"]}

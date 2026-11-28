@@ -1,0 +1,1 @@
+{"id":"pricing","title":"Validate internal prices","risk":"normal","description":"Accept finite non-negative numeric prices only. Report invalid prices and upstream failures as ValueError.","acceptance_criteria":["Accept finite non-negative numbers including zero","Reject negative, boolean, missing, nonnumeric and nonfinite prices","Handle upstream failures"]}
