@@ -1,3 +1,5 @@
+import json
+
 from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict
 
@@ -48,4 +50,5 @@ def pricing(request: Product):
 
 @app.post("/audit", response_model=Receipt)
 def audit(request: Audit):
+    print(json.dumps({"event": "order_status_changed", **request.model_dump()}), flush=True)
     return Receipt(recorded=True)

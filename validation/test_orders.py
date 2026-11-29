@@ -1,7 +1,6 @@
 """Independent, operator-owned tests. Selection is derived from trusted feature IDs."""
 import os
 import sys
-from pathlib import Path
 
 import pytest
 
@@ -70,6 +69,17 @@ def test_pricing():
             quote(Internal(value), "A")
     with pytest.raises(ValueError):
         quote(Internal(fail=True), "A")
+
+
+@pytest.mark.skipif("pricing" not in FEATURES, reason="feature pending")
+def test_missing_price_field():
+    class Missing(Internal):
+        def post(self, path, json):
+            response = super().post(path, json)
+            response.json = lambda: {}
+            return response
+    with pytest.raises(ValueError):
+        quote(Missing(), "A")
 
 
 def test_internal_http_contracts():

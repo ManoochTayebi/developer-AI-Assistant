@@ -1,6 +1,5 @@
 """Local adapter. Only the orchestrator can promote an immutable commit to main."""
 import fcntl
-import os
 import shutil
 import subprocess
 from contextlib import contextmanager
@@ -22,6 +21,7 @@ class VersionControl(Protocol):
     def workspace(self, run: str) -> tuple[Path, str]: ...
     def candidate(self, path: Path, feature: str) -> tuple[str, str]: ...
     def merge(self, target: str, revision: str) -> bool: ...
+    def diff(self, path: Path, target: str, revision: str) -> str: ...
 
 
 class Conflict(Exception):
@@ -74,13 +74,24 @@ class LocalGit:
                 raise Conflict(str(exc)) from exc
             return target, git(path, "rev-parse", "HEAD")
 
+    def diff(self, path: Path, target: str, revision: str) -> str:
+        return git(path, "diff", target, revision)
+
+    def release(self, path: Path):
+        """Remove a clean, finished checkout while retaining its branch and commit evidence."""
+        with self.locked():
+            if path.is_dir() and path.parent == self.root / "runs":
+                git(self.repo, "worktree", "remove", str(path))
+
     def merge(self, target: str, revision: str) -> bool:
         with self.locked():
             current = git(self.repo, "rev-parse", "main")
-            if current == revision:  # replay after process death
-                return True
             if current != target:
-                return False
+                # A worker can die after updating main. A later merge may already
+                # have advanced it again before the original job is redelivered.
+                present = subprocess.run(["git", "-C", str(self.repo), "merge-base",
+                                          "--is-ancestor", revision, current], check=False)
+                return present.returncode == 0
             git(self.repo, "merge-base", "--is-ancestor", target, revision)
             git(self.repo, "update-ref", "refs/heads/main", revision, target)
             return True

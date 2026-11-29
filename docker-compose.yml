@@ -106,9 +106,11 @@ services:
       <<: *db-env
       LAUNCHER_URL: http://launcher:8002
       TEST_SANDBOX: "1"
+      AMQP_URL: amqp://demo:${RABBIT_PASSWORD}@broker:5672/%2F
     networks: [default, execution]
     depends_on:
       db: {condition: service_healthy}
+      broker: {condition: service_healthy}
       launcher: {condition: service_started}
 
 networks:

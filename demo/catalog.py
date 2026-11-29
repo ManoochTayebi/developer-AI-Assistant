@@ -4,6 +4,7 @@ import os
 
 import httpx
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from demo.git import ROOT
 from demo.mock_api import app, Decision, Price, Receipt
@@ -31,7 +32,7 @@ def discover():
 
 def catalog(endpoint):
     base = {"name": endpoint.strip("/").title(), "endpoint": endpoint, "method": "POST",
-            "version": "1", "authentication": "synthetic network identity", "owner": "Unassigned",
+            "version": "1", "authentication": "none (local synthetic service)", "owner": "Unassigned",
             "status": "unknown", "evidence": [], "request_schema": {}, "response_schema": {}}
     spec = app.openapi()
     if endpoint in spec["paths"]:
@@ -56,9 +57,12 @@ def probe(endpoint):
     body, schema = SAMPLES[endpoint]
     url = os.getenv("MOCK_API_URL")
     with (httpx.Client(base_url=url, timeout=5) if url else TestClient(app)) as client:
-        response = client.post(endpoint, json=body)
-        response.raise_for_status()
-        value = schema.model_validate(response.json()).model_dump()
+        try:
+            response = client.post(endpoint, json=body)
+            response.raise_for_status()
+            value = schema.model_validate(response.json()).model_dump()
+        except (httpx.HTTPError, ValidationError, ValueError) as exc:
+            return {"endpoint": endpoint, "matched": False, "detail": type(exc).__name__}
         expected = {"/authorization": {"allowed": True}, "/audit": {"recorded": True}, "/pricing": {"price": 12.5}}
         return {"endpoint": endpoint, "matched": value == expected[endpoint], "response": value,
                 "evidence": "operator-owned synthetic contract example"}

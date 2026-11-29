@@ -13,11 +13,11 @@ from langgraph.types import Command
 from psycopg.types.json import Jsonb
 
 from demo.db import connect, record
-from demo.git import LocalGit, git
+from demo.git import LocalGit
 from demo.graph import build, initial
 from demo.models import WorkItem
 
-QUEUE = "order-workflows"
+QUEUE = os.getenv("WORK_QUEUE", "order-workflows")
 WORKER = f"{socket.gethostname()}-{os.getpid()}"
 
 
@@ -71,7 +71,7 @@ def process(job_id):
                         WHERE id=%s AND status<>'cancelled' RETURNING id""", (data["stage"], data["stage"], run)).fetchone()
                     if not changed:
                         raise Cancelled()
-                record(conn, run, kind, data)
+                record(conn, run, kind, {**data, "worker": WORKER})
             print(json.dumps({"run": run, "worker": WORKER, "event": kind, "role": data.get("role"),
                               "stage": data.get("stage")}), flush=True)
         try:
@@ -99,12 +99,17 @@ def process(job_id):
                     gate = {"id": pause.id, **pause.value}
                 if state.get("code_revision") and state.get("target_revision"):
                     path = Path(state["workspace_path"])
-                    state["diff"] = git(path, "diff", state["target_revision"], state["code_revision"])[:100000]
+                    state["diff"] = store.diff(path, state["target_revision"], state["code_revision"])[:100000]
             with connect() as conn:
                 conn.execute("""UPDATE runs SET status=%s,stage=%s,worker=NULL,gate=%s,state=%s
                     WHERE id=%s AND status<>'cancelled'""",
                              (state["status"], state["status"], Jsonb(gate) if gate else None, Jsonb(state), run))
                 conn.execute("UPDATE jobs SET status='done' WHERE id=%s", (job_id,))
+            if state["status"] in {"completed", "cancelled"}:
+                try:
+                    store.release(Path(state["workspace_path"]))
+                except RuntimeError:
+                    event("workspace_retained", {"reason": "Checkout was not clean or was busy."})
         except Cancelled:
             lease.execute("UPDATE jobs SET status='done' WHERE id=%s", (job_id,))
         except Exception as exc:
@@ -134,7 +139,11 @@ def consume():
                     last = time.monotonic()
                 connection.sleep(0.25)
                 continue
-            job_id = UUID(body.decode())
+            try:
+                job_id = UUID(body.decode())
+            except (UnicodeDecodeError, ValueError):
+                channel.basic_reject(method.delivery_tag, requeue=False)
+                continue
             with connect() as conn:
                 job = conn.execute("SELECT run_id FROM jobs WHERE id=%s", (job_id,)).fetchone()
             run = job["run_id"] if job else None

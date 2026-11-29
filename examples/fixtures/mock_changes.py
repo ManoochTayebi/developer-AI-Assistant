@@ -23,6 +23,7 @@ EVENT = '''client.post("/audit", json={"order_id": order["id"], "previous": prev
 def edit(source, feature, scenario, attempt):
     if scenario == "repair" and attempt == 0:
         return source + "\n# First mock attempt missed the acceptance criterion.\n"
+    source = source.replace("\n# First mock attempt missed the acceptance criterion.\n", "")
     if feature == "pricing":
         source = source.replace('return client.post("/pricing", json={"sku": sku}).json()["price"]', PRICING)
     if feature == "high_value":

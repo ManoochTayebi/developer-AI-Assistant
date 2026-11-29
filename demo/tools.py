@@ -28,7 +28,7 @@ class Gateway:
         if not re.fullmatch(r"(orders|generated_tests)/[A-Za-z_][A-Za-z0-9_]*\.py", name):
             raise PermissionError("Path outside authorized Python files")
         path = self.path / name
-        if path.resolve() != self.path.resolve() / name:
+        if path.resolve() != self.path.resolve() / name or (path.is_file() and path.stat().st_nlink > 1):
             raise PermissionError("Linked files are prohibited")
         if writing == "write_source_file" and name != "orders/service.py":
             raise PermissionError("Only the order service is writable")
@@ -43,8 +43,14 @@ class Gateway:
             if not all(isinstance(v, str) and len(v) <= 32000 for v in args.values()):
                 raise PermissionError("Invalid argument type or length")
             result = self.execute(name, args)
-        except (PermissionError, FileNotFoundError) as exc:
+        except PermissionError as exc:
             result = {"denied": True, "error": str(exc)}
+        except FileNotFoundError:
+            result = {"error": "File does not exist"}
+        except Exception as exc:
+            self.event("tool", {"role": self.role, "name": name, "args": args, "allowed": True,
+                                "observation": {"error": type(exc).__name__}})
+            raise
         self.event("tool", {"role": self.role, "name": name, "args": args, "allowed": "denied" not in result,
                             "observation": result})
         return result
@@ -58,7 +64,9 @@ class Gateway:
             path.write_text(args["content"])
             return {"written": args["path"]}
         if name in {"list_files", "search_code"}:
-            paths = sorted(p for p in self.path.glob("orders/*.py") if not p.is_symlink())
+            if (self.path / "orders").is_symlink():
+                raise PermissionError("Linked directories are prohibited")
+            paths = sorted(p for p in self.path.glob("orders/*.py") if p.is_file() and not p.is_symlink())
             if name == "search_code":
                 paths = [p for p in paths if args["query"] in self.file(p.relative_to(self.path).as_posix()).read_text()]
             return {"paths": [p.relative_to(self.path).as_posix() for p in paths]}

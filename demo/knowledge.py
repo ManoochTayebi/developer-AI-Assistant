@@ -3,7 +3,6 @@ import hashlib
 import math
 import os
 import re
-from collections import Counter
 
 import httpx
 import psycopg
